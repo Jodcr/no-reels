@@ -8,9 +8,11 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
-/** One screen: shows whether the blocker is on and opens the setting to turn it on. */
+/** Shows whether the blocker is on, lets you pick which apps to block, and opens the setting. */
 public class MainActivity extends Activity {
 
     private TextView status;
@@ -20,37 +22,55 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        int gap = pad / 2;
+
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setGravity(Gravity.CENTER);
         layout.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
         title.setText("No Reels");
         title.setTextSize(28);
         title.setGravity(Gravity.CENTER);
+        layout.addView(title);
 
         status = new TextView(this);
         status.setTextSize(18);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(0, pad, 0, pad);
-
-        TextView help = new TextView(this);
-        help.setText("Tap the button, find \"No Reels\" (sometimes under \"Installed apps\" or "
-                + "\"Downloaded apps\"), and turn it on.\n\nAfter that, every time Reels opens in "
-                + "Instagram you'll be sent straight back.");
-        help.setGravity(Gravity.CENTER);
+        status.setPadding(0, gap, 0, gap);
+        layout.addView(status);
 
         Button open = new Button(this);
         open.setText("Open accessibility settings");
         open.setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-
-        layout.addView(title);
-        layout.addView(status);
-        layout.addView(help);
         layout.addView(open);
-        setContentView(layout);
+
+        TextView appsHeader = new TextView(this);
+        appsHeader.setText("Block in these apps");
+        appsHeader.setTextSize(20);
+        appsHeader.setPadding(0, pad, 0, gap);
+        layout.addView(appsHeader);
+
+        for (Blocker b : Blocker.values()) {
+            Switch s = new Switch(this);
+            s.setText(b.label + "\n" + b.what);
+            s.setTextSize(16);
+            s.setPadding(0, gap, 0, gap);
+            s.setChecked(b.isOn(this));
+            s.setOnCheckedChangeListener((btn, on) -> b.setOn(this, on));
+            layout.addView(s);
+        }
+
+        TextView help = new TextView(this);
+        help.setText("To turn the blocker on: tap the button above, find \"No Reels\" "
+                + "(sometimes under \"Installed apps\" or \"Downloaded apps\"), and switch it on.");
+        help.setPadding(0, pad, 0, 0);
+        layout.addView(help);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(layout);
+        setContentView(scroll);
     }
 
     @Override

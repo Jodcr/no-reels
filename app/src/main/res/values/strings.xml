@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">No Reels</string>
-    <string name="service_description">Watches the Instagram app only. When Reels opens, it presses Back so you return to the feed. Nothing is collected or sent anywhere.</string>
+    <string name="service_description">Watches only Instagram, Facebook, YouTube, Snapchat and TikTok. When a short-video screen opens (Reels, Shorts, Spotlight), it presses Back. TikTok is closed entirely. Nothing is collected or sent anywhere.</string>
 </resources>

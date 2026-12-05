@@ -6,68 +6,116 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Toast;
 
 /**
- * Detects the Reels screen inside the Instagram app and presses Back.
- *
- * Two signals are used:
- *  1. Instagram's internal name for Reels is "clips": the Reels player uses
- *     view IDs like "clips_viewer_...". Seeing one means a reel is on screen
- *     (Reels tab, a reel opened from the feed, Explore, or DMs).
- *  2. The bottom "Reels" tab is the selected tab.
+ * Watches only the apps listed in res/xml/accessibility_config.xml.
+ * When a short-video screen shows up in an app that's switched on, it presses
+ * Back (or Home for TikTok, where the whole app is the short-video feed).
  */
 public class ReelsBlockerService extends AccessibilityService {
 
-    private static final String INSTAGRAM = "com.instagram.android";
     private static final long CHECK_INTERVAL_MS = 250;   // don't scan on every tiny event
-    private static final long BACK_COOLDOWN_MS = 900;    // avoid pressing Back repeatedly
+    private static final long ACTION_COOLDOWN_MS = 900;  // avoid pressing Back repeatedly
     private static final int MAX_DEPTH = 40;
 
     private long lastCheck = 0;
-    private long lastBack = 0;
+    private long lastAction = 0;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getPackageName() == null
-                || !INSTAGRAM.contentEquals(event.getPackageName())) {
+        if (event == null) return;
+        Blocker app = Blocker.forPackage(event.getPackageName());
+        if (app == null || !app.isOn(this)) return;
+
+        long now = System.currentTimeMillis();
+        if (now - lastAction < ACTION_COOLDOWN_MS) return;
+
+        // TikTok: leave the app as soon as it shows a window
+        if (app == Blocker.TIKTOK) {
+            if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    || event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                act(GLOBAL_ACTION_HOME, "TikTok blocked", now);
+            }
             return;
         }
 
-        long now = System.currentTimeMillis();
         boolean windowChanged = event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
-        if (!windowChanged && now - lastCheck < CHECK_INTERVAL_MS) {
-            return;
-        }
+        if (!windowChanged && now - lastCheck < CHECK_INTERVAL_MS) return;
         lastCheck = now;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
+        String pkg = String.valueOf(event.getPackageName());
 
-        if (isReelsScreen(root, 0) && now - lastBack > BACK_COOLDOWN_MS) {
-            lastBack = now;
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            Toast.makeText(this, "Reels blocked", Toast.LENGTH_SHORT).show();
+        if (isShortVideoScreen(app, pkg, root, 0)) {
+            act(GLOBAL_ACTION_BACK, app.label + ": " + app.what.replace("Blocks ", "") + " blocked", now);
         }
     }
 
-    private boolean isReelsScreen(AccessibilityNodeInfo node, int depth) {
+    private void act(int action, String message, long now) {
+        lastAction = now;
+        performGlobalAction(action);
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    /** Walks the screen looking for the app's short-video player or its selected tab. */
+    private boolean isShortVideoScreen(Blocker app, String pkg, AccessibilityNodeInfo node, int depth) {
         if (node == null || depth > MAX_DEPTH) return false;
 
-        // Signal 1: the Reels player
         String id = node.getViewIdResourceName();
-        if (id != null && id.startsWith(INSTAGRAM + ":id/clips_viewer")) {
-            return true;
+        String localId = null;
+        if (id != null && id.startsWith(pkg + ":id/")) {
+            localId = id.substring(pkg.length() + 4);
         }
+        String desc = lower(node.getContentDescription());
+        String text = lower(node.getText());
 
-        // Signal 2: the "Reels" bottom tab is selected
-        CharSequence desc = node.getContentDescription();
-        if (node.isSelected() && desc != null && desc.toString().trim().equalsIgnoreCase("Reels")) {
-            return true;
+        switch (app) {
+            case INSTAGRAM:
+                // Instagram calls Reels "clips" internally
+                if (localId != null && localId.startsWith("clips_viewer")) return true;
+                if (node.isSelected() && isTab(desc, text, "reels")) return true;
+                break;
+
+            case YOUTUBE:
+                // YouTube calls Shorts "reel" internally
+                if (localId != null && (localId.startsWith("reel_player")
+                        || localId.startsWith("reel_watch")
+                        || localId.equals("reel_recycler"))) return true;
+                if (node.isSelected() && isTab(desc, text, "shorts")) return true;
+                break;
+
+            case FACEBOOK:
+                if (node.isSelected() && isTab(desc, text, "reels")) return true;
+                if (localId != null && localId.contains("reels_viewer")) return true;
+                break;
+
+            case SNAPCHAT:
+                if (node.isSelected() && isTab(desc, text, "spotlight")) return true;
+                if (localId != null && localId.contains("spotlight")
+                        && localId.contains("player")) return true;
+                break;
+
+            default:
+                break;
         }
 
         for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (isReelsScreen(child, depth + 1)) return true;
+            if (isShortVideoScreen(app, pkg, node.getChild(i), depth + 1)) return true;
         }
         return false;
+    }
+
+    /** Matches tab labels like "Reels" or "Reels, tab 2 of 5". */
+    private static boolean isTab(String desc, String text, String word) {
+        return startsWithWord(desc, word) || startsWithWord(text, word);
+    }
+
+    private static boolean startsWithWord(String s, String word) {
+        if (s == null || !s.startsWith(word)) return false;
+        return s.length() == word.length() || !Character.isLetter(s.charAt(word.length()));
+    }
+
+    private static String lower(CharSequence cs) {
+        return cs == null ? null : cs.toString().trim().toLowerCase();
     }
 
     @Override
